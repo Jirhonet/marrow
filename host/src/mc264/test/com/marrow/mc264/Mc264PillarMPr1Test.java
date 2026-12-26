@@ -104,6 +104,7 @@ public final class Mc264PillarMPr1Test {
         check(McntDefs.ENT_NO_DROWN == (1 << 15), "ENT_NO_DROWN bit 15");
         check(McntDefs.ENT_NO_FLUID_PUSH == (1 << 16), "ENT_NO_FLUID_PUSH bit 16");
         check(McntDefs.ENT_CAN_RIDE_BOAT == (1 << 17), "ENT_CAN_RIDE_BOAT bit 17");
+        check(McntDefs.ENT_FLOAT == (1 << 18), "ENT_FLOAT bit 18");
         check(McntExtDir.MCNT_MEXT_DIR_EXT_OFF == 0x11C, "MEXT dir ext off 0x11C");
         check(CombatEntityCodec.isCombatEntitySyncOp(CombatEntityCodec.SYNC_OP_MATCH_COOKING), "SYNC_OP_MATCH_COOKING in range");
         check(PlayerOpsCodec.SUB_SET_CONTAINER_LOOT_TABLE == 24, "SUB_SET_CONTAINER_LOOT_TABLE");
@@ -481,6 +482,59 @@ public final class Mc264PillarMPr1Test {
         }
         check(seenGuarded.equals(guardedHooks),
             "i828: all deferred chunk-gen flush/drain hooks check hasDeferredChunkGenWrites: " + seenGuarded);
+    }
+
+    /** {@code ENT_FLOAT} adds vanilla's {@code FloatGoal} on the server, and only when asked for. */
+    private static final class FloatRuntimeChecks {
+        private FloatRuntimeChecks() {}
+
+        private static final class StubLevel extends net.minecraft.server.level.ServerLevel {
+            net.minecraft.server.MinecraftServer server;
+
+            StubLevel() {
+                super(null, null, null, null, null, null, null, false);
+            }
+
+            @Override
+            public int getNextEntityId() {
+                return 1;
+            }
+
+            @Override
+            public net.minecraft.server.MinecraftServer getServer() {
+                return server;
+            }
+        }
+
+        private static MarrowEntity mob(net.minecraft.world.level.Level level, int flags) {
+            return new MarrowEntity(net.minecraft.world.entity.EntityTypes.PIG, level, 0, 0L, java.util.List.of(), false, flags);
+        }
+
+        static void run() throws Exception {
+            Class<?> unsafeCls = Class.forName("sun.misc.Unsafe");
+            Field theUnsafe = unsafeCls.getDeclaredField("theUnsafe");
+            theUnsafe.setAccessible(true);
+            Method allocate = unsafeCls.getMethod("allocateInstance", Class.class);
+            StubLevel level = (StubLevel) allocate.invoke(theUnsafe.get(null), StubLevel.class);
+            level.server = (net.minecraft.server.MinecraftServer) allocate.invoke(
+                theUnsafe.get(null), net.minecraft.server.dedicated.DedicatedServer.class);
+            Field debug = net.minecraft.server.MinecraftServer.class.getDeclaredField("debugSubscribers");
+            debug.setAccessible(true);
+            debug.set(level.server, new net.minecraft.util.debug.ServerDebugSubscribers(level.server));
+            Field random = net.minecraft.world.level.Level.class.getDeclaredField("random");
+            random.setAccessible(true);
+            random.set(level, net.minecraft.util.RandomSource.create(1L));
+
+            MarrowEntity floats = mob(level, McntDefs.ENT_FLOAT);
+            check(floats.getGoalSelector().getAvailableGoals().size() == 1, "ENT_FLOAT adds one goal");
+            check(floats.getGoalSelector().getAvailableGoals().iterator().next().getGoal()
+                instanceof net.minecraft.world.entity.ai.goal.FloatGoal, "ENT_FLOAT adds FloatGoal");
+            check(floats.getNavigation().canFloat(), "ENT_FLOAT finds paths across water");
+
+            MarrowEntity sinks = mob(level, McntDefs.ENT_SAVEABLE | McntDefs.ENT_PUSHABLE);
+            check(sinks.getGoalSelector().getAvailableGoals().isEmpty(), "no ENT_FLOAT, no goals");
+            check(!sinks.getNavigation().canFloat(), "no ENT_FLOAT, paths stay on the bed");
+        }
     }
 
     /**
@@ -938,6 +992,7 @@ public final class Mc264PillarMPr1Test {
             Bootstrap.bootStrap();
             testBootstrappedRegistries();
             LootTableRuntimeChecks.run();
+            FloatRuntimeChecks.run();
         }
         System.out.println("[Mc264PillarMPr1Test] PASS (" + checks + " checks, bootstrapped=" + hasRuntime + ")");
     }

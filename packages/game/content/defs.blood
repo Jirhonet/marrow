@@ -346,6 +346,9 @@ pub const ENT_NO_DROWN: u32 = 1u32 << 15u32
 pub const ENT_NO_FLUID_PUSH: u32 = 1u32 << 16u32
 /// `EntityDef.flags`: allow a non-living `MarrowPlainEntity` to board colliding boats automatically when pushed.
 pub const ENT_CAN_RIDE_BOAT: u32 = 1u32 << 17u32
+/// `EntityDef.flags`: swim at the surface and find paths across water, like vanilla land animals (`FloatGoal` on `MarrowEntity`).
+/// Do not combine it with `TRAIT_WALK_ON_WATER`, which keeps the mob out of the water.
+pub const ENT_FLOAT: u32 = 1u32 << 18u32
 
 /// Local-space passenger seat offset in blocks, rotated by entity yaw when attaching riders.
 @derive(Copy, Eq)

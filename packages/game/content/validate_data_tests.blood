@@ -534,3 +534,18 @@ test "validate_data_only_mcnt_rejects_namespaces_forgery_dos_and_hijacking" {
     let .Ok { value: ap_res } = ContentPackBuilder.finish_checked(move bap_res) else { assert false; return }
     vdt_expect_err(ap_res.view_of(), owned, true, "reserved namespace")
 }
+
+test "validate_data_only_mcnt_accepts_entity_float_and_rejects_the_next_bit" {
+    let known: ContentPackBuilder = ContentPackBuilder.new()
+    let duck: EntityDef = vdt_entity()
+    duck.flags = ENT_SUMMONABLE | ENT_FLOAT
+    known.add_entity("pond", "duck", duck)
+    let .Ok { value: good } = ContentPackBuilder.finish_checked(move known) else { assert false; return }
+    assert validate_data_only_mcnt(good.view_of(), ["pond"], true, true) is .Ok { .. }
+
+    let unknown: ContentPackBuilder = ContentPackBuilder.new()
+    duck.flags = ENT_SUMMONABLE | ENT_FLOAT << 1u32
+    unknown.add_entity("pond", "duck", duck)
+    let .Ok { value: bad } = ContentPackBuilder.finish_checked(move unknown) else { assert false; return }
+    vdt_expect_err(bad.view_of(), ["pond"], true, "or flags")
+}

@@ -96,6 +96,7 @@ public class MarrowEntity extends PathfinderMob implements MarrowSeatedEntity {
     }
 
     /** Constructs a {@code MarrowEntity} with declared {@code MSET} seats, dismount policy, and {@code EntityDef.flags}. */
+    @SuppressWarnings("this-escape")
     public MarrowEntity(
         EntityType<? extends PathfinderMob> type,
         Level level,
@@ -118,6 +119,10 @@ public class MarrowEntity extends PathfinderMob implements MarrowSeatedEntity {
         this.noDrown = (flags & McntDefs.ENT_NO_DROWN) != 0;
         this.noFluidPush = (flags & McntDefs.ENT_NO_FLUID_PUSH) != 0;
         Arrays.fill(this.seatOccupants, EMPTY_SEAT);
+        // Not in registerGoals(): Mob calls that from its constructor, before the flags are known here.
+        if ((flags & McntDefs.ENT_FLOAT) != 0 && level instanceof ServerLevel) {
+            Mc264EntityInspect.addFloatGoal(this);
+        }
     }
 
     /** Returns the zero-based Marrow {@code EntityDef} index. */

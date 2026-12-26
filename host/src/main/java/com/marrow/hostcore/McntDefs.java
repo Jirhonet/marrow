@@ -2004,6 +2004,8 @@ public final class McntDefs {
     public static final int ENT_NO_FLUID_PUSH = 1 << 16;
     /** {@code EntityDef.flags}: allow {@code MarrowPlainEntity} to auto-board colliding boats when pushed. */
     public static final int ENT_CAN_RIDE_BOAT = 1 << 17;
+    /** {@code EntityDef.flags}: swim at the surface and path across water like vanilla land animals ({@code FloatGoal}). */
+    public static final int ENT_FLOAT = 1 << 18;
 
     /** MCNT v1 header flag bit indicating an optional trailing {@code MSET} entity seat table is present. */
     public static final int MCNT_FLAG_ENTITY_SEATS = 1 << 5;

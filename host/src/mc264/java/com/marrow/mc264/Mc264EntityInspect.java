@@ -65,6 +65,7 @@ import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.control.LookControl;
+import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.navigation.PathNavigation;
 import net.minecraft.world.entity.animal.armadillo.Armadillo;
@@ -2795,5 +2796,11 @@ public final class Mc264EntityInspect {
             le.knockback(strength, x, z, lvl.damageSources().generic(), 0.0f);
         }
         return true;
+    }
+
+    /** Lets {@code mob} swim at the surface and find paths across water ({@code ENT_FLOAT}). */
+    static void addFloatGoal(MarrowEntity mob) {
+        // The constructor of FloatGoal also turns on canFloat of the navigation.
+        mob.getGoalSelector().addGoal(0, new FloatGoal(mob));
     }
 }
