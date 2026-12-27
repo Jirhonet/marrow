@@ -1099,6 +1099,43 @@ public final class Mc264PillarOPr2Test {
                 && inv.getItem(0).getCount() == 3 && inv.getItem(2).getCount() == 5,
                 "i1239: offhand -> main -> empty slot 0");
 
+            // 1b. Slot 41 is the stack on the pointer of the open menu.
+            int tcCarried = inv.getTimesChanged();
+            int abCarried = activeBroadcasts[0];
+            otherMenu.setCarried(net.minecraft.world.item.ItemStack.EMPTY);
+            rc = Mc264FakePlayer.handleHostCall(adapter, HostCallCodec.HC_PLAYER_INVENTORY_TRANSFER,
+                pitReq(77, 41, pearlH, 0, 20L, 0, true), 32, out, 8);
+            check(rc == 8 && HostCallCodec.getLe64(out, 0) == 16L && otherMenu.getCarried().isEmpty()
+                && activeBroadcasts[0] == abCarried, "carried: sim insert changes nothing");
+            rc = Mc264FakePlayer.handleHostCall(adapter, HostCallCodec.HC_PLAYER_INVENTORY_TRANSFER,
+                pitReq(77, 41, pearlH, 0, 10L, 0, false), 32, out, 8);
+            check(rc == 8 && HostCallCodec.getLe64(out, 0) == 10L && otherMenu.getCarried().getCount() == 10
+                && activeBroadcasts[0] == abCarried + 1, "carried: insert on an empty pointer, and tell the client");
+            rc = Mc264FakePlayer.handleHostCall(adapter, HostCallCodec.HC_PLAYER_INVENTORY_TRANSFER,
+                pitReq(77, 41, pearlH, 0, 10L, 0, false), 32, out, 8);
+            check(rc == 8 && HostCallCodec.getLe64(out, 0) == 6L && otherMenu.getCarried().getCount() == 16,
+                "carried: merge up to a full stack");
+            rc = Mc264FakePlayer.handleHostCall(adapter, HostCallCodec.HC_PLAYER_INVENTORY_TRANSFER,
+                pitReq(77, 41, stewH, 0, 1L, 0, false), 32, out, 8);
+            check(rc == 8 && HostCallCodec.getLe64(out, 0) == 0L && otherMenu.getCarried().getCount() == 16
+                && otherMenu.getCarried().is(net.minecraft.world.item.Items.ENDER_PEARL),
+                "carried: never replaces something else");
+            rc = Mc264FakePlayer.handleHostCall(adapter, HostCallCodec.HC_PLAYER_INVENTORY_TRANSFER,
+                pitReq(77, 41, pearlH, 0, Long.MIN_VALUE, 4, false), 32, out, 8);
+            check(rc == 8 && HostCallCodec.getLe64(out, 0) == -12L && otherMenu.getCarried().getCount() == 4,
+                "carried: extract keeps keep_per_slot");
+            rc = Mc264FakePlayer.handleHostCall(adapter, HostCallCodec.HC_PLAYER_INVENTORY_TRANSFER,
+                pitReq(77, 41, pearlH, 0, -9L, 0, false), 32, out, 8);
+            check(rc == 8 && HostCallCodec.getLe64(out, 0) == -4L && otherMenu.getCarried().isEmpty(),
+                "carried: extract stops at what is there");
+            otherMenu.setCarried(namedPearl.copy());
+            rc = Mc264FakePlayer.handleHostCall(adapter, HostCallCodec.HC_PLAYER_INVENTORY_TRANSFER,
+                pitReq(77, 41, pearlH, 0, -1L, 0, false), 32, out, 8);
+            check(rc == 8 && HostCallCodec.getLe64(out, 0) == 0L && otherMenu.getCarried().getCount() == 5,
+                "carried: other components are another item");
+            otherMenu.setCarried(net.minecraft.world.item.ItemStack.EMPTY);
+            check(inv.getTimesChanged() == tcCarried, "carried: the inventory itself never changes");
+
             // 2. MAX_STACK_SIZE override (99) via applyPlayerInventoryDelta.
             net.minecraft.world.item.ItemStack bigPearl =
                 new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ENDER_PEARL, 1);
@@ -1781,7 +1818,7 @@ public final class Mc264PillarOPr2Test {
             ClassModel cm = ClassFile.of().parse(in.readAllBytes());
             Set<String> targetMethods = Set.of(
                 "isEligibleInventoryPlayer", "effectiveMaxStack", "mergeIntoPlayerSlot",
-                "fillEmptyPlayerSlot", "extractFromPlayerSlot", "applyPlayerInventoryDelta",
+                "fillEmptyPlayerSlot", "extractFromPlayerSlot", "applyPlayerInventoryDelta", "applyCarriedDelta",
                 "broadcastPlayerInventory", "giveToPlayer", "hcPlayerInventoryTransfer", "hcPlayerGive");
             int seen = 0;
             for (MethodModel mm : cm.methods()) {

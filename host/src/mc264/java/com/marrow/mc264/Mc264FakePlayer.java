@@ -2,6 +2,7 @@ package com.marrow.mc264;
 
 import com.marrow.hostcore.ComponentInternBridge;
 import com.marrow.hostcore.HostCallCodec;
+import com.marrow.hostcore.PlayerInvSync;
 import com.marrow.hostcore.Xxh64;
 import io.netty.channel.ChannelFutureListener;
 import java.lang.classfile.ClassFile;
@@ -1055,6 +1056,7 @@ public final class Mc264FakePlayer {
             || template == null
             || template.isEmpty()
             || signedDelta == 0L
+            || reqSlot == PlayerInvSync.PLAYER_CARRIED_SLOT
             || !HostCallCodec.isValidPlayerInvTransferSlot(reqSlot)) {
             return 0L;
         }
@@ -1107,6 +1109,40 @@ public final class Mc264FakePlayer {
             inv.setChanged();
         }
         return -moved;
+    }
+
+    /**
+     * Inserts ({@code signedDelta > 0}) or extracts ({@code signedDelta < 0}) {@code template} in the
+     * stack on the pointer of {@code menu}. A stack of something else is never replaced.
+     */
+    static long applyCarriedDelta(
+        AbstractContainerMenu menu,
+        Inventory inv,
+        ItemStack template,
+        long signedDelta,
+        int keep,
+        boolean simulate
+    ) {
+        if (menu == null || inv == null || template == null || template.isEmpty() || signedDelta == 0L) {
+            return 0L;
+        }
+        ItemStack cur = menu.getCarried();
+        if (!cur.isEmpty() && !ItemStack.isSameItemSameComponents(cur, template)) {
+            return 0L;
+        }
+        int have = cur.getCount();
+        long moved;
+        if (signedDelta > 0L) {
+            moved = Math.min(signedDelta, Math.max(0, effectiveMaxStack(inv, template) - have));
+        } else {
+            // Not negated first: Long.MIN_VALUE has no positive counterpart.
+            moved = Math.max(signedDelta, -(long) Math.max(0, have - Math.max(0, keep)));
+        }
+        if (!simulate && moved != 0L) {
+            int left = (int) (have + moved);
+            menu.setCarried(left == 0 ? ItemStack.EMPTY : template.copyWithCount(left));
+        }
+        return moved;
     }
 
     static void broadcastPlayerInventory(ServerPlayer sp) {
@@ -1205,7 +1241,9 @@ public final class Mc264FakePlayer {
         if (template == null || template.isEmpty()) {
             return HostCallCodec.PLAYER_INV_TRANSFER_RESP_WIRE_BYTES;
         }
-        long moved = applyPlayerInventoryDelta(inv, reqSlot, template, delta, keepPerSlot, simulate);
+        long moved = reqSlot == PlayerInvSync.PLAYER_CARRIED_SLOT
+            ? applyCarriedDelta(sp.containerMenu, inv, template, delta, keepPerSlot, simulate)
+            : applyPlayerInventoryDelta(inv, reqSlot, template, delta, keepPerSlot, simulate);
         if (!simulate && moved != 0L) {
             broadcastPlayerInventory(sp);
             ad.forceRepublishServerPlayerInventory(sp, Mc264Adapter.liveEntityId(sp.getId()));

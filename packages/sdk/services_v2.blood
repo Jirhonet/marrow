@@ -9259,18 +9259,21 @@ pub shareable service WorldWrite {
     /// in `player_id`'s inventory, preserving full `MCP1` components and honoring `MAX_STACK_SIZE`
     /// overrides (up to `99`).
     ///
-    /// `slot` accepts `0..=35` (hotbar and main), `40` (offhand), or `STORAGE_SLOT_ANY`; armor slots
-    /// `36..=39` and out-of-range indices are rejected (use `set_player_slot` or `entity_equip_set`
-    /// for armor). With `STORAGE_SLOT_ANY`, insertion merges into matching stackable slots in vanilla
-    /// `Inventory` order (selected hotbar slot, offhand `40`, then `0..=35`) before filling empty
-    /// `0..=35` slots, and never fills empty armor or empty offhand slots. Extraction scans `0..=35`
-    /// then offhand `40` (never armor), keeps at least `keep_per_slot` items per matching slot, and
-    /// handles `i64.MIN` without overflow. Unlike `Inventory.add`, creative mode never silently voids
-    /// items that do not fit. When `simulate` is `true`, returns the exact same `TransferResult` with
-    /// zero mutation and zero menu broadcasts. Rejects `player_id == 0`, `minecraft:air`, unknown
-    /// items or `meta_id`, UI-only `ClientRenderStack` render keys, and missing, dead, removed,
-    /// disconnected, spectator, or synthetic players. Server-only (`SVC_ERR_DENIED` on client hooks
-    /// and `remote_session`).
+    /// `slot` accepts `0..=35` (hotbar and main), `40` (offhand), `41` (`PLAYER_INV_SLOT_CARRIED`,
+    /// the stack on the pointer), or `STORAGE_SLOT_ANY`; armor slots `36..=39` and out-of-range
+    /// indices are rejected (use `set_player_slot` or `entity_equip_set` for armor). Slot `41` never
+    /// replaces a stack of something else, and takes effect during the call, unlike the queued
+    /// `set_carried`. In the creative inventory only the client knows what is on the pointer, so
+    /// there slot `41` counts as empty. With `STORAGE_SLOT_ANY`, insertion merges into matching
+    /// stackable slots in vanilla `Inventory` order (selected hotbar slot, offhand `40`, then
+    /// `0..=35`) before filling empty `0..=35` slots, and never fills empty armor or empty offhand
+    /// slots or the pointer. Extraction scans `0..=35` then offhand `40` (never armor or the
+    /// pointer), keeps at least `keep_per_slot` items per matching slot, and handles `i64.MIN`
+    /// without overflow. Unlike `Inventory.add`, creative mode never silently voids items that do not
+    /// fit. When `simulate` is `true`, returns the exact same `TransferResult` with zero mutation and
+    /// zero menu broadcasts. Rejects `player_id == 0`, `minecraft:air`, unknown items or `meta_id`,
+    /// UI-only `ClientRenderStack` render keys, and missing, dead, removed, disconnected, spectator,
+    /// or synthetic players. Server-only (`SVC_ERR_DENIED` on client hooks and `remote_session`).
     fn player_inventory_transfer(player_id: u32, slot: u16, item_hash: u64, meta_id: u32, signed_delta: i64, keep_per_slot: u16, simulate: bool) -> TransferResult
     /// Inserts `count` of `(item_hash, meta_id)` into `player_id`'s inventory in vanilla order
     /// (matching selected hotbar slot, offhand `40`, `0..=35`, then empty `0..=35`) and drops any
