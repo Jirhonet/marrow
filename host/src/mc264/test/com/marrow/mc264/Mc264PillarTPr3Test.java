@@ -251,6 +251,11 @@ public final class Mc264PillarTPr3Test {
         check(Mc264ScreenHooks.isAllowOverEditorScreenClass(net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen.class), "i1562: AbstractSignEditScreen");
         check(Mc264ScreenHooks.isAllowOverEditorScreenClass(net.minecraft.client.gui.screens.inventory.BookEditScreen.class), "i1562: BookEditScreen");
         check(Mc264ScreenHooks.isAllowOverEditorScreenClass(net.minecraft.client.gui.screens.inventory.AnvilScreen.class), "i1562: AnvilScreen");
+        // Containers are suspended like the anvil: survival and creative inventory, chests, and other menus.
+        check(Mc264ScreenHooks.isAllowOverEditorScreenClass(net.minecraft.client.gui.screens.inventory.InventoryScreen.class), "over container: InventoryScreen");
+        check(Mc264ScreenHooks.isAllowOverEditorScreenClass(net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen.class), "over container: CreativeModeInventoryScreen");
+        check(Mc264ScreenHooks.isAllowOverEditorScreenClass(net.minecraft.client.gui.screens.inventory.ContainerScreen.class), "over container: ContainerScreen");
+        check(!Mc264ScreenHooks.isAllowOverMenuScreen(net.minecraft.client.gui.screens.inventory.InventoryScreen.class), "over container: not a menu parent without a click");
         check(!Mc264ScreenHooks.isAllowOverEditorScreenClass(net.minecraft.client.gui.screens.DeathScreen.class), "i1562: DeathScreen excluded");
         check(!Mc264ScreenHooks.isAllowOverEditorScreenClass(net.minecraft.client.gui.screens.TitleScreen.class), "i1562: TitleScreen excluded");
         check(!Mc264ScreenHooks.isEditorParentStillValid(null, null, null), "i1562: null editor invalid");

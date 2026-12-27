@@ -498,6 +498,45 @@ test "issue_1562_open_local_screen_ex_over_editor_requires_cancelled_left_click"
     })
 }
 
+test "open_local_screen_ex_over_container_requires_cancelled_left_click" {
+    let left_press: RawInputEvent = RawInputEvent {
+        kind: RAW_INPUT_MOUSE_BTN, action: RAW_INPUT_ACTION_PRESS,
+        mods: 0u8, flags: 0u8, code: 0i32, native_code: 1i32, action_mask: 0u32,
+    }
+    // The player's own inventory has no menu type, a chest has one.
+    for menu_type in [0u64, std.hash.xxh64("minecraft:generic_9x3", 0u64)] {
+        let s = sim_new()
+        defer sim_close(move s)
+        std.sync.Shared.with_mutex<SimState, ()>(s, |mut st: SimState| {
+            st.menu_info = .Some(MenuInfo {
+                menu_type_hash: menu_type,
+                container_id: 3i32, state_id: 1i32, slot_count: 46u32,
+                player_slot_count: 36u32, data_count: 0u32, offer_count: 0u32,
+            })
+            st.gui_screen_open = true
+        })
+        provide { SimHost(s) } {
+            // A mod cannot take the container away by itself.
+            assert !Ui.open_local_screen_ex(1u16, SCREEN_FLAG_ALLOW_OVER_MENU)
+        }
+        std.sync.Shared.with_mutex<SimState, ()>(s, |mut st: SimState| {
+            sim_set_raw_input_event(mut st, .Some(left_press))
+        })
+        provide { SimHost(s) } {
+            assert !Ui.open_local_screen_ex(1u16, SCREEN_FLAG_ALLOW_OVER_MENU)
+            Core.cancel_event()
+            assert !Ui.open_local_screen_ex(1u16, 0u32)
+            assert Ui.open_local_screen_ex(1u16, SCREEN_FLAG_ALLOW_OVER_MENU)
+            assert Ui.gui_screen_id() == 1u32
+            assert Ui.close_local_screen()
+            assert Ui.gui_screen_id() == 0u32
+        }
+        assert std.sync.Shared.with_mutex<SimState, bool>(s, |mut st: SimState| -> bool {
+            st.gui_screen_open && st.menu_info.is_some()
+        })
+    }
+}
+
 test "issue_1563_editor_insert_sim_parity" {
     let s = sim_new()
     defer sim_close(move s)

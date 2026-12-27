@@ -60,7 +60,6 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.advancements.AdvancementsScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
-import net.minecraft.client.gui.screens.inventory.AnvilScreen;
 import net.minecraft.client.gui.screens.inventory.BookEditScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.options.LanguageSelectScreen;
@@ -139,10 +138,11 @@ public final class Mc264ScreenHooks {
     private static Screen resumingEditorScreen;
 
     /**
-     * Returns {@code true} when {@code screen} is a vanilla text-editor screen that a locally
-     * installed mod may suspend with {@code SCREEN_FLAG_ALLOW_OVER_MENU} strictly from a cancelled
-     * left-click press (plain {@link ChatScreen}, {@link AbstractSignEditScreen},
-     * {@link BookEditScreen}, or {@link AnvilScreen}).
+     * Returns {@code true} when {@code screen} is a vanilla text-editor or container screen that a
+     * locally installed mod may suspend with {@code SCREEN_FLAG_ALLOW_OVER_MENU} strictly from a
+     * cancelled left-click press (plain {@link ChatScreen}, {@link AbstractSignEditScreen},
+     * {@link BookEditScreen}, or any {@link AbstractContainerScreen}, such as the inventory,
+     * a chest, or an anvil).
      */
     static boolean isAllowOverEditorScreen(Object screen) {
         return screen != null && isAllowOverEditorScreenClass(screen.getClass());
@@ -156,10 +156,13 @@ public final class Mc264ScreenHooks {
         return (ChatScreen.class.isAssignableFrom(cls) && !InBedChatScreen.class.isAssignableFrom(cls))
             || AbstractSignEditScreen.class.isAssignableFrom(cls)
             || BookEditScreen.class.isAssignableFrom(cls)
-            || AnvilScreen.class.isAssignableFrom(cls);
+            || AbstractContainerScreen.class.isAssignableFrom(cls);
     }
 
-    /** Returns {@code true} when a suspended editor screen is still safe to restore. */
+    /**
+     * Returns {@code true} when a suspended editor or container screen is still safe to restore. A
+     * container is only restored while its menu is still the one the player has open.
+     */
     static boolean isEditorParentStillValid(Minecraft mc, Screen parent, Object savedLevel) {
         if (mc == null || parent == null || mc.level == null || mc.player == null || mc.level != savedLevel) {
             return false;
@@ -167,8 +170,8 @@ public final class Mc264ScreenHooks {
         if (mc.player.isDeadOrDying() || mc.player.isRemoved()) {
             return false;
         }
-        if (parent instanceof AnvilScreen anvil) {
-            return mc.player.containerMenu == anvil.getMenu();
+        if (parent instanceof AbstractContainerScreen<?> container) {
+            return mc.player.containerMenu == container.getMenu();
         }
         return true;
     }
