@@ -60,6 +60,7 @@ public final class HostCoreRuntimeTest {
             testEncodeVcatV1DeterministicAndValidated();
             testIssue155LiveSdkHostBridges(tmp);
             testIssue153CmdNetSendRoutingAndRoundTrip(tmp);
+            testChunkLoadLeavesServerCommandsQueued(tmp);
             testIssues172And173RemoteClientAndInventoryMirror(tmp);
             testIssue163AgentBlockStateProbes(tmp);
             testIssue294AgentAssetReload(tmp);
@@ -6351,6 +6352,43 @@ public final class HostCoreRuntimeTest {
             }
         }
         return false;
+    }
+
+    /** A command that runs while its chunk still loads can wait for that chunk forever, so a load must not drain. */
+    private static void testChunkLoadLeavesServerCommandsQueued(Path tmp) throws Exception {
+        MockBackend b = new MockBackend();
+        b.hooksMask = HostAbi.HOOK_SERVER_TICK | HostAbi.HOOK_CHUNK_LOAD | HostAbi.HOOK_CHUNK_UNLOAD;
+        HostCoreRuntime rt = new HostCoreRuntime(b, tmp.resolve("chunk-load-cmds"), HostAbi.MC_26_4_1, true, false, false);
+        try {
+            check(rt.init(0L), "chunk load commands: init");
+            List<String> ran = new ArrayList<String>();
+            rt.setServerCommandListener(new HostCoreRuntime.ServerCommandListener() {
+                @Override
+                public boolean onServerCommand(int op, int fl, byte[] p, int off, int len) {
+                    ran.add(new String(p, off, len, StandardCharsets.UTF_8));
+                    return true;
+                }
+            });
+            // The mod queues one command in each chunk hook.
+            b.onDispatchHook = (fa, hb) -> {
+                if (hb == HostAbi.HOOK_CHUNK_LOAD || hb == HostAbi.HOOK_CHUNK_UNLOAD) {
+                    byte[] text = (hb == HostAbi.HOOK_CHUNK_LOAD ? "/load" : "/unload").getBytes(StandardCharsets.UTF_8);
+                    byte[] rec = HostCoreRuntime.encodeCommandRecord(HostAbi.CMD_EXEC, 0, text, 0, text.length);
+                    check(rt.rings().serverCmd.tryPush(rec, 0, rec.length), "chunk load commands: push");
+                }
+                return 0L;
+            };
+            rt.onChunkLoadEvent(0, 1, 2, true);
+            rt.onChunkLoadEvent(0, 1, 3, true);
+            checkEq(2, countHook(b, HostAbi.HOOK_CHUNK_LOAD), "chunk load commands: both loads reach the mod");
+            checkEq(List.of(), ran, "chunk load commands: nothing runs while a chunk loads");
+            rt.onServerTick();
+            checkEq(List.of("/load", "/load"), ran, "chunk load commands: the next tick runs them all");
+            rt.onChunkLoadEvent(0, 1, 2, false);
+            checkEq(List.of("/load", "/load", "/unload"), ran, "chunk load commands: an unload still drains");
+        } finally {
+            rt.shutdown();
+        }
     }
 
     private static void testIssue153CmdNetSendRoutingAndRoundTrip(Path tmp) throws Exception {

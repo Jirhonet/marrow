@@ -13206,6 +13206,11 @@ public final class HostCoreRuntime {
      * Dispatches an authoritative server-side {@link HostAbi#HOOK_CHUNK_LOAD} or
      * {@link HostAbi#HOOK_CHUNK_UNLOAD} event with an {@link HostAbi#EV_CHUNK_LOAD} /
      * {@link HostAbi#EV_CHUNK_UNLOAD} record ({@code a=cx, b=cz, c=dimId}) on the server event ring.
+     *
+     * <p>A load does not drain server commands. It is reported from {@code LevelChunk.setLoaded(true)},
+     * before the {@code FULL} future of that chunk completes, so a command that calls
+     * {@code ServerChunkCache.getChunk} on it (for example a {@code /fill} across chunks) would block the
+     * server thread forever. The commands stay queued, in order, for the next drain.
      */
     public void onChunkLoadEvent(int dimId, int cx, int cz, boolean loaded) {
         if (shutdownDone || !initialized) {
@@ -13251,7 +13256,9 @@ public final class HostCoreRuntime {
             }
         }
         drainDeferredPostDispatch();
-        drainServerCommands();
+        if (!loaded) {
+            drainServerCommands();
+        }
     }
 
     /**
