@@ -4,6 +4,7 @@ import com.marrow.bridge.MarrowCampfireAccess;
 import com.marrow.bridge.MarrowTrialSpawnerStateDataAccess;
 import com.marrow.hostcore.ComponentInternBridge;
 import com.marrow.hostcore.ContainerTransfer;
+import com.marrow.hostcore.CombatEntityCodec;
 import com.marrow.hostcore.HostCallCodec;
 import com.marrow.hostcore.HostCoreRuntime;
 import com.marrow.hostcore.ItemDetailsCodec;
@@ -338,6 +339,78 @@ final class Mc264PortBeOps {
             System.arraycopy(lootBytes, 0, out, 16, copyLen);
         }
         return 16 + copyLen;
+    }
+
+    /**
+     * Synchronous server-thread handler for {@link CombatEntityCodec#SYNC_OP_CONTAINER_UNPACK_LOOT}
+     * ({@code WorldWrite.container_unpack_loot}). Writes {@code 1} when the loaded container at the
+     * position still has a loot table and it is going to be rolled. The roll itself waits until the
+     * running native dispatch returns: {@code HOOK_LOOT_MODIFY} is skipped inside a host call, and a
+     * chest rolled without it would miss what other mods add to its table for good.
+     */
+    static int syncContainerUnpackLoot(
+        MinecraftServer srv,
+        Mc264Adapter ad,
+        byte[] in,
+        int inLen,
+        byte[] out,
+        int outCap
+    ) {
+        if (in == null || inLen != CombatEntityCodec.CONTAINER_UNPACK_LOOT_REQ_BYTES || in.length < inLen) {
+            return HostCallCodec.HC_ERR_BAD_ARG;
+        }
+        if (out == null || outCap < 1 || out.length < 1) {
+            return HostCallCodec.HC_ERR_TOO_SMALL;
+        }
+        out[0] = 0;
+        if (srv == null || !srv.isSameThread() || ad == null || ad.isServerStoppingOrStopped()) {
+            return 1;
+        }
+        int dim = HostCallCodec.getLe32(in, 0);
+        BlockPos pos = new BlockPos(
+            HostCallCodec.getLe32(in, 4), HostCallCodec.getLe32(in, 8), HostCallCodec.getLe32(in, 12));
+        int playerId = HostCallCodec.getLe32(in, 16);
+        ResolvedContainer rc = resolveContainer(ad.levelForDim(dim), pos, true);
+        if (rc == null || !rc.hasLootTable()
+            || (playerId != 0 && !canOpenForLoot(Mc264BlockOps.findServerPlayer(srv, playerId)))) {
+            return 1;
+        }
+        HostCoreRuntime rt = ad.runtime();
+        if (rt.isInHostCall() || rt.isInNativeDispatch()) {
+            rt.deferPostDispatch(() -> unpackContainerLoot(srv, ad, dim, pos, playerId));
+        } else {
+            unpackContainerLoot(srv, ad, dim, pos, playerId);
+        }
+        out[0] = 1;
+        return 1;
+    }
+
+    private static boolean canOpenForLoot(ServerPlayer sp) {
+        return sp != null && !sp.isRemoved() && !sp.isSpectator();
+    }
+
+    /**
+     * Does what vanilla does when somebody opens the container: {@link RandomizableContainer#unpackLootTable}
+     * on the block entity, and on the other half of a loaded double chest. Looks everything up again,
+     * because the world can have changed since the request. Never loads a chunk. A player who left in
+     * the meantime counts as nobody.
+     */
+    private static void unpackContainerLoot(MinecraftServer srv, Mc264Adapter ad, int dim, BlockPos pos, int playerId) {
+        if (ad.isServerStoppingOrStopped()) {
+            return;
+        }
+        ResolvedContainer rc = resolveContainer(ad.levelForDim(dim), pos, true);
+        if (rc == null) {
+            return;
+        }
+        ServerPlayer sp = playerId != 0 ? Mc264BlockOps.findServerPlayer(srv, playerId) : null;
+        ServerPlayer opener = canOpenForLoot(sp) ? sp : null;
+        if (rc.primaryBe instanceof RandomizableContainer first) {
+            first.unpackLootTable(opener);
+        }
+        if (rc.partnerBe instanceof RandomizableContainer second) {
+            second.unpackLootTable(opener);
+        }
     }
 
     /**

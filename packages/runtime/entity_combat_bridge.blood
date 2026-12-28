@@ -314,6 +314,8 @@ pub const SYNC_OP_ENTITY_SET_MELEE: u32 = 540u32
 pub const SYNC_OP_SET_MINECART_MAX_SPEED: u32 = 557u32
 /// Host sync opcode: set or clear a per-slot mob target rule (mutating).
 pub const SYNC_OP_MOB_TARGET_RULE: u32 = 565u32
+/// Host sync opcode: roll the pending loot table of a loaded container block (`WorldWrite.container_unpack_loot`, mutating, server-only).
+pub const SYNC_OP_CONTAINER_UNPACK_LOOT: u32 = 567u32
 /// Synchronous host upcall opcode: read the active `.ChatMessage` signed UTF-8 text (read-only, server-only).
 pub const SYNC_OP_CHAT_MESSAGE_TEXT: u32 = 543u32
 /// Synchronous host upcall opcode: stage, commit, or roll back a `.ChatMessage` JSON component override (mutating, server-only).
@@ -866,6 +868,28 @@ pub fn rtw_match_cooking(
         return marrow.decode_cooking_match(resp[1u64..25u64])
     }
     marrow.sim_match_cooking_locked(b.sim, kind, item_hash)
+}
+
+/// Runtime implementation of server-only `WorldWrite.container_unpack_loot` (`SYNC_OP_CONTAINER_UNPACK_LOOT = 567`).
+pub fn rtw_container_unpack_loot(mut b: HostBridge, dim: i32, x: i32, y: i32, z: i32, player_id: u32) -> bool needs { sys.SysC } {
+    if b.mod_cfg.remote_session { return false }
+    if b.host_sync_call_fn == 0u64 {
+        if rt_bridge_uses_live_world(b) { return false }
+        if b.sim_cmd_mode != SIM_CMD_LIVE {
+            rt_sim_sink_note_suppressed(b.sim_sink_handle)
+            return false
+        }
+        return marrow.sim_container_unpack_loot_locked(mut b.sim, dim, x, y, z, player_id)
+    }
+    if !b.is_server_hook || !rt_host_sync_mut_allowed(b) { return false }
+    let req: [u8; 20] = [0u8; 20]
+    wire.put_i32_le(mut req, 0u64, dim)
+    wire.put_i32_le(mut req, 4u64, x)
+    wire.put_i32_le(mut req, 8u64, y)
+    wire.put_i32_le(mut req, 12u64, z)
+    wire.put_u32_le(mut req, 16u64, player_id)
+    let out: [u8; 1] = [0u8; 1]
+    rt_host_sync_call_mut(b, SYNC_OP_CONTAINER_UNPACK_LOOT, req, mut out) == 1i32 && out[0u64] == 1u8
 }
 
 /// Runtime implementation of `WorldWrite.set_container_loot_table`.
@@ -1983,6 +2007,7 @@ priv fn rt_is_ww_entity_combat_op(op: u32) -> bool {
         || op == marrow.OP_WW_CRIT_SET
         || op == marrow.OP_WW_ENTITY_SET_MELEE
         || op == marrow.OP_WW_CHAT_MESSAGE_SET
+        || op == marrow.OP_WW_CONTAINER_UNPACK_LOOT
 }
 
 priv fn rt_dispatch_ww_entity_combat(
@@ -2039,6 +2064,27 @@ priv fn rt_dispatch_ww_entity_combat(
             return abi_vtable.SVC_ERR_DENIED
         }
         let ok: bool = rtw_set_container_loot_table(mut b_sl[0u64], dim, x, y, z, tid, seed)
+        rt_box_put<HostBridge>(bh, move b_bx)
+        return svc_reply_u8(out_ptr, out_cap, if ok { 1u8 } else { 0u8 })
+    }
+    if op == marrow.OP_WW_CONTAINER_UNPACK_LOOT {
+        if in_bytes.len() != marrow.CONTAINER_UNPACK_LOOT_REQ_WIRE_BYTES { return abi_vtable.SVC_ERR_BAD_ARG }
+        if out_cap < 1u32 { return abi_vtable.SVC_ERR_TOO_SMALL }
+        if out_ptr == 0u64 { return abi_vtable.SVC_ERR_BAD_ARG }
+        let b_bx: std.Box<HostBridge> = rt_box_take<HostBridge>(bh)
+        let b_sl: [HostBridge] = std.Box.view_of_mut<HostBridge>(mut b_bx)
+        if b_sl[0u64].mod_cfg.remote_session
+            || ((rt_bridge_uses_live_world(b_sl[0u64]) || b_sl[0u64].host_sync_call_fn != 0u64) && !b_sl[0u64].is_server_hook)
+        {
+            rt_box_put<HostBridge>(bh, move b_bx)
+            return abi_vtable.SVC_ERR_DENIED
+        }
+        let ok: bool = rtw_container_unpack_loot(
+            mut b_sl[0u64],
+            wire.get_i32_le(in_bytes, 0u64), wire.get_i32_le(in_bytes, 4u64),
+            wire.get_i32_le(in_bytes, 8u64), wire.get_i32_le(in_bytes, 12u64),
+            wire.get_u32_le(in_bytes, 16u64),
+        )
         rt_box_put<HostBridge>(bh, move b_bx)
         return svc_reply_u8(out_ptr, out_cap, if ok { 1u8 } else { 0u8 })
     }

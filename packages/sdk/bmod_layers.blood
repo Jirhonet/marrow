@@ -12921,6 +12921,16 @@ pub layer BmodWorldWriteLayer(ctx: VtableCallCtx): WorldWrite needs { VtableInvo
         while i < tb.len() { req[28u64 + i] = tb[i]; i += 1u64 }
         bmod_call_bool(ctx, abi_vtable.SVC_WORLD_WRITE, OP_WW_SET_CONTAINER_LOOT_TABLE, req[0u64..(28u64 + tb.len())])
     }
+    fn container_unpack_loot(dim: i32, x: i32, y: i32, z: i32, player_id: u32) -> bool {
+        if !bmod_can_call(ctx, abi_vtable.SVC_WORLD_WRITE) { return false }
+        let req: [u8; 20] = [0u8; 20]
+        wire.put_i32_le(mut req, 0u64, dim)
+        wire.put_i32_le(mut req, 4u64, x)
+        wire.put_i32_le(mut req, 8u64, y)
+        wire.put_i32_le(mut req, 12u64, z)
+        wire.put_u32_le(mut req, 16u64, player_id)
+        bmod_call_bool(ctx, abi_vtable.SVC_WORLD_WRITE, OP_WW_CONTAINER_UNPACK_LOOT, req)
+    }
     fn loot_actors() -> Option<LootActors> {
         if !bmod_can_call(ctx, abi_vtable.SVC_WORLD_WRITE) { return .None }
         let resp: [u8; 17] = [0u8; 17]

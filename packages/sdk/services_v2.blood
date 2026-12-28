@@ -8760,6 +8760,20 @@ pub shareable service WorldWrite {
     /// (`0` picks a random seed) on a `RandomizableContainer` block entity at `(dim, x, y, z)`. Queued after
     /// `set_block` and safe during `HOOK_CHUNK_GEN`.
     fn set_container_loot_table(dim: i32, x: i32, y: i32, z: i32, table_id: str, seed: u64) -> bool
+    /// Fills a loaded container block that still has a loot table, the way opening it would. Reading or
+    /// moving items (`WorldRead.container_slot_get`, `storage_transfer_ex`) leaves such a container alone,
+    /// so call this first when a mod should see or take the loot.
+    ///
+    /// The table is rolled right after the current hook returns, so that `HOOK_LOOT_MODIFY` of every mod
+    /// still applies. Read the items on a later tick. `player_id` is who opens it: their luck counts and
+    /// they can earn the advancement for the table. Pass `0` for nobody, such as a machine. A double chest
+    /// fills both halves. Locks are not checked, see `CONTAINER_FLAG_CAN_OPEN` of `WorldRead.container_info`.
+    ///
+    /// Returns `true` when the container has a loot table that will be rolled. Returns `false` when it has
+    /// none (left), when it is not loaded, or when `player_id` is not a present player or is a spectator.
+    /// Server-only: calling from a live client hook or `remote_session` is denied on the vtable
+    /// (`SVC_ERR_DENIED`). `SimHost` rolls nothing: slots set with `sim_set_container_slot` become readable.
+    fn container_unpack_loot(dim: i32, x: i32, y: i32, z: i32, player_id: u32) -> bool
     /// Returns the `THIS_ENTITY` and `ATTACKING_ENTITY` (or `LAST_DAMAGE_PLAYER`) IDs for the active
     /// `HOOK_LOOT_MODIFY` dispatch, or `.None` outside that hook.
     fn loot_actors() -> Option<LootActors>

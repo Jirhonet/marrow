@@ -6279,6 +6279,21 @@ public final class Mc264WorldOpsTest {
             }
         }
 
+        /** Records who opened it instead of rolling a table, which needs a running server. */
+        private static final class RecordingChestBe extends net.minecraft.world.level.block.entity.ChestBlockEntity {
+            final List<net.minecraft.world.entity.player.Player> openers = new ArrayList<>();
+            RecordingChestBe(net.minecraft.core.BlockPos pos) {
+                super(pos, Blocks.CHEST.defaultBlockState());
+            }
+            @Override
+            public void unpackLootTable(net.minecraft.world.entity.player.Player player) {
+                if (getLootTable() != null) {
+                    openers.add(player);
+                    setLootTable(null);
+                }
+            }
+        }
+
         private static final class StubLevel extends net.minecraft.server.level.ServerLevel {
             CampfireInfoBootstrapChecks.StubChunkCache cache;
             net.minecraft.server.MinecraftServer srv;
@@ -6628,6 +6643,45 @@ public final class Mc264WorldOpsTest {
                 Mc264PortBeOps.handleHostCall(ad, op, ciReq(pTrap, 71), 20, out, out.length);
                 checkEq(27, com.marrow.hostcore.HostCallCodec.getLe32(out, 4), "i1319: trapped chest slots 27");
                 checkEq(fCanOpen, com.marrow.hostcore.HostCallCodec.getLe32(out, 8), "i1319: trapped chest canOpen");
+
+                // WorldWrite.container_unpack_loot on a double chest with loot in both halves.
+                final int unpack = com.marrow.hostcore.CombatEntityCodec.SYNC_OP_CONTAINER_UNPACK_LOOT;
+                checkEq(567, unpack, "unpack_loot: 567");
+                byte[] ok = {9};
+                checkEq(com.marrow.hostcore.HostCallCodec.HC_ERR_BAD_ARG,
+                    Mc264EntityCombat.handleSyncCall(srv, ad, unpack, ciReq(pLeft, 0), 19, ok, 1), "unpack_loot: short in");
+                checkEq(com.marrow.hostcore.HostCallCodec.HC_ERR_TOO_SMALL,
+                    Mc264EntityCombat.handleSyncCall(srv, ad, unpack, ciReq(pLeft, 0), 20, ok, 0), "unpack_loot: no out");
+                var recLeft = new RecordingChestBe(pLeft);
+                var recRight = new RecordingChestBe(pRight);
+                recLeft.setLootTable(lootKey, 1L);
+                recRight.setLootTable(lootKey, 2L);
+                chunk00.bes.put(pLeft, recLeft);
+                chunk00.bes.put(pRight, recRight);
+                Mc264EntityCombat.handleSyncCall(srv, ad, unpack, ciReq(pLeft, 72), 20, ok, 1);
+                checkEq(0, ok[0], "unpack_loot: unknown player");
+                ContainerInUseBootstrapChecks.setField(sp.gameMode,
+                    net.minecraft.server.level.ServerPlayerGameMode.class, "gameModeForPlayer",
+                    net.minecraft.world.level.GameType.SPECTATOR);
+                Mc264EntityCombat.handleSyncCall(srv, ad, unpack, ciReq(pLeft, 71), 20, ok, 1);
+                checkEq(0, ok[0], "unpack_loot: spectator");
+                ContainerInUseBootstrapChecks.setField(sp.gameMode,
+                    net.minecraft.server.level.ServerPlayerGameMode.class, "gameModeForPlayer",
+                    net.minecraft.world.level.GameType.SURVIVAL);
+                check(recLeft.openers.isEmpty() && recRight.openers.isEmpty(), "unpack_loot: refused calls roll nothing");
+                Mc264EntityCombat.handleSyncCall(srv, ad, unpack, ciReq(pLeft, 71), 20, ok, 1);
+                checkEq(1, ok[0], "unpack_loot: rolled");
+                check(recLeft.openers.equals(List.of(sp)) && recRight.openers.equals(List.of(sp)), "unpack_loot: both halves, for the player");
+                Mc264EntityCombat.handleSyncCall(srv, ad, unpack, ciReq(pLeft, 71), 20, ok, 1);
+                checkEq(0, ok[0], "unpack_loot: nothing left");
+                recRight.setLootTable(lootKey, 3L);
+                Mc264EntityCombat.handleSyncCall(srv, ad, unpack, ciReq(pLeft, 0), 20, ok, 1);
+                checkEq(1, ok[0], "unpack_loot: loot only in the other half, for nobody");
+                check(recRight.openers.size() == 2 && recRight.openers.get(1) == null && recLeft.openers.size() == 1,
+                    "unpack_loot: nobody opened the other half");
+                Mc264EntityCombat.handleSyncCall(srv, ad, unpack,
+                    ciReq(new net.minecraft.core.BlockPos(160, 64, 2), 0), 20, ok, 1);
+                checkEq(0, ok[0], "unpack_loot: unloaded chunk is not loaded");
 
                 // 8. Plain MarrowBlock (no BE) and non-BaseContainerBlockEntity MarrowBlockRef (Jukebox) -> absent.
                 var pPlain = new net.minecraft.core.BlockPos(9, 64, 1);
