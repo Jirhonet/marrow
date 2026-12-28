@@ -5737,6 +5737,18 @@ pub shareable service WorldRead {
     /// calling from a live client hook or `remote_session` is denied on the vtable
     /// (`SVC_ERR_DENIED`) and returns `0`. Seed offline with `sim_set_player_score`.
     fn player_score(player_id: u32) -> i32
+    /// Returns how often statistic `(stat_type, target_hash)` (`STAT_*`) was counted for a present
+    /// `ServerPlayer`, or `.Some(0)` when it was never counted. This is the number vanilla keeps in
+    /// `world/stats`, so it includes everything from before the mod was added.
+    ///
+    /// The target of `STAT_CUSTOM` is a statistic ID such as `minecraft:mob_kills`. That of
+    /// `STAT_ENTITY_KILLED` and `STAT_ENTITY_KILLED_BY` is an entity type. A `player_award_stat` call is
+    /// queued and shows up here on a later tick.
+    ///
+    /// Returns `.None` for `player_id == 0`, an unknown, removed, disconnected, or synthetic player, an
+    /// invalid `stat_type`, or a target that is not registered. Server-only: calling from a live client
+    /// hook or `remote_session` is denied on the vtable (`SVC_ERR_DENIED`) and returns `.None`.
+    fn player_stat_get(player_id: u32, stat_type: u8, target_hash: u64) -> Option<i32>
     /// Returns the active `XpOrbEvent` during `HOOK_XP_ORB`, or `.None` outside `HOOK_XP_ORB`.
     fn xp_orb_event() -> Option<XpOrbEvent>
     /// Reads live `ExperienceOrb` `value`, `count`, `age`, and `health` for `entity`.

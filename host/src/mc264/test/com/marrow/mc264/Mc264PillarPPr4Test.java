@@ -42,6 +42,7 @@ public final class Mc264PillarPPr4Test {
         testAnimalBreedContract();
         testVillagerReleasePoisContract();
         testPlayerScoreContract();
+        testPlayerStatGetContract();
         if (hasRuntimeCp()) {
             EntityNavBootstrapChecks.run();
             TradePricesBootstrapChecks.run();
@@ -49,6 +50,7 @@ public final class Mc264PillarPPr4Test {
             AnimalBreedBootstrapChecks.run();
             VillagerReleasePoisBootstrapChecks.run();
             PlayerScoreBootstrapChecks.run();
+            PlayerStatGetBootstrapChecks.run();
         }
         testFireworkBurstGuardsAndBudgets();
         if (hasBootstrapRuntimeDeps()) {
@@ -1547,6 +1549,76 @@ public final class Mc264PillarPPr4Test {
             rf.setAccessible(true);
             rf.set(vill, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
             check(!Mc264VillagerPoi.applyVillagerReleasePois(vill), "i1598/bs: removed rejected");
+        }
+    }
+
+    private static byte[] statReq(int playerId, int type, String target) {
+        byte[] in = new byte[CombatEntityCodec.PLAYER_STAT_GET_REQ_BYTES];
+        PlayerOpsCodec.putLe32(in, 0, playerId);
+        in[4] = (byte) type;
+        PlayerOpsCodec.putLe64(in, 5, com.marrow.hostcore.Xxh64.hash(target));
+        return in;
+    }
+
+    private static void testPlayerStatGetContract() {
+        int op = CombatEntityCodec.SYNC_OP_PLAYER_STAT_GET;
+        checkEq(566, op, "stat_get: 566");
+        byte[] in = statReq(7, PlayerOpsCodec.STAT_CUSTOM, "minecraft:jump");
+        byte[] out = {9, 9, 9, 9, 9};
+        checkEq(com.marrow.hostcore.HostCallCodec.HC_ERR_BAD_ARG,
+            Mc264EntityCombat.handleSyncCall(null, null, op, null, 13, out, 5), "stat_get: null in");
+        checkEq(com.marrow.hostcore.HostCallCodec.HC_ERR_BAD_ARG,
+            Mc264EntityCombat.handleSyncCall(null, null, op, in, 12, out, 5), "stat_get: short in");
+        checkEq(com.marrow.hostcore.HostCallCodec.HC_ERR_TOO_SMALL,
+            Mc264EntityCombat.handleSyncCall(null, null, op, in, 13, out, 4), "stat_get: short out");
+        checkEq(5, Mc264EntityCombat.handleSyncCall(null, null, op, in, 13, out, 5), "stat_get: no server");
+        check(java.util.Arrays.equals(new byte[5], out), "stat_get: no server is absent");
+    }
+
+    /** Reads real vanilla statistics of a player, with every kind of target. */
+    private static final class PlayerStatGetBootstrapChecks {
+        static void run() {
+            try { runChecked(); } catch (Exception ex) { throw new AssertionError("stat_get: bootstrap failed", ex); }
+        }
+
+        private static void runChecked() throws Exception {
+            net.minecraft.SharedConstants.tryDetectVersion();
+            net.minecraft.server.Bootstrap.bootStrap();
+            var tmp = java.nio.file.Files.createTempDirectory("marrow-stat-get-");
+            var rt = new com.marrow.hostcore.HostCoreRuntime(com.marrow.hostcore.NativeBackend.create(), tmp,
+                com.marrow.hostcore.HostAbi.MC_26_4_1, true, false, true);
+            try {
+                var ad = new Mc264Adapter(rt);
+                var ops = ad.playerOps();
+                var counter = new net.minecraft.stats.StatsCounter();
+                Object[][] cases = {
+                    {PlayerOpsCodec.STAT_BLOCK_MINED, "minecraft:stone", net.minecraft.stats.Stats.BLOCK_MINED.get(net.minecraft.world.level.block.Blocks.STONE)},
+                    {PlayerOpsCodec.STAT_ITEM_USED, "minecraft:apple", net.minecraft.stats.Stats.ITEM_USED.get(net.minecraft.world.item.Items.APPLE)},
+                    {PlayerOpsCodec.STAT_ITEM_CRAFTED, "minecraft:apple", net.minecraft.stats.Stats.ITEM_CRAFTED.get(net.minecraft.world.item.Items.APPLE)},
+                    {PlayerOpsCodec.STAT_ITEM_BROKEN, "minecraft:apple", net.minecraft.stats.Stats.ITEM_BROKEN.get(net.minecraft.world.item.Items.APPLE)},
+                    {PlayerOpsCodec.STAT_ITEM_PICKED_UP, "minecraft:apple", net.minecraft.stats.Stats.ITEM_PICKED_UP.get(net.minecraft.world.item.Items.APPLE)},
+                    {PlayerOpsCodec.STAT_ITEM_DROPPED, "minecraft:apple", net.minecraft.stats.Stats.ITEM_DROPPED.get(net.minecraft.world.item.Items.APPLE)},
+                    {PlayerOpsCodec.STAT_CUSTOM, "minecraft:jump", net.minecraft.stats.Stats.CUSTOM.get(net.minecraft.stats.Stats.JUMP)},
+                    {PlayerOpsCodec.STAT_ENTITY_KILLED, "minecraft:zombie", net.minecraft.stats.Stats.ENTITY_KILLED.get(net.minecraft.world.entity.EntityTypes.ZOMBIE)},
+                    {PlayerOpsCodec.STAT_ENTITY_KILLED_BY, "minecraft:zombie", net.minecraft.stats.Stats.ENTITY_KILLED_BY.get(net.minecraft.world.entity.EntityTypes.ZOMBIE)},
+                };
+                for (int i = 0; i < cases.length; i++) {
+                    counter.setValue(null, (net.minecraft.stats.Stat<?>) cases[i][2], i + 1);
+                }
+                for (int i = 0; i < cases.length; i++) {
+                    var stat = ops.resolveStat(ad, (Integer) cases[i][0], com.marrow.hostcore.Xxh64.hash((String) cases[i][1]));
+                    check(stat == cases[i][2], "stat_get: resolves type " + cases[i][0]);
+                    checkEq(i + 1, counter.getValue(stat), "stat_get: value of type " + cases[i][0]);
+                }
+                for (int type : new int[] {0, 1, 6, 7, 8}) {
+                    check(ops.resolveStat(ad, type, com.marrow.hostcore.Xxh64.hash("minecraft:not_there")) == null, "stat_get: unknown target " + type);
+                    check(ops.resolveStat(ad, type, 0L) == null, "stat_get: zero target " + type);
+                }
+                check(ops.resolveStat(ad, 1, com.marrow.hostcore.Xxh64.hash("minecraft:air")) == null, "stat_get: air");
+                check(ops.resolveStat(ad, 9, com.marrow.hostcore.Xxh64.hash("minecraft:jump")) == null, "stat_get: unknown type");
+            } finally {
+                rt.shutdown();
+            }
         }
     }
 

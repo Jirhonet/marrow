@@ -123,6 +123,10 @@ public final class PlayerOpsCodec {
     public static final int STAT_ITEM_DROPPED = 5;
     /** {@link #SUB_AWARD_STAT} stat type: {@code Stats.CUSTOM}. */
     public static final int STAT_CUSTOM = 6;
+    /** {@link #SUB_AWARD_STAT} stat type: {@code Stats.ENTITY_KILLED}. */
+    public static final int STAT_ENTITY_KILLED = 7;
+    /** {@link #SUB_AWARD_STAT} stat type: {@code Stats.ENTITY_KILLED_BY}. */
+    public static final int STAT_ENTITY_KILLED_BY = 8;
 
     /** {@link #SUB_MESSAGE} format: literal text (supports legacy section formatting codes). */
     public static final int MSG_FMT_LITERAL = 0;

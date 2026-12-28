@@ -182,6 +182,9 @@ final class Mc264EntityCombat {
         if (op == CombatEntityCodec.SYNC_OP_PLAYER_SCORE) {
             return Mc264XpOps.syncPlayerScore(srv, adapter, in, inLen, out, outCap);
         }
+        if (op == CombatEntityCodec.SYNC_OP_PLAYER_STAT_GET) {
+            return Mc264PlayerOps.syncPlayerStatGet(srv, adapter, in, inLen, out, outCap);
+        }
         if (op == CombatEntityCodec.SYNC_OP_OPEN_PLAYER_INVENTORY) {
             return Mc264PlayerInventoryMenu.syncOpenPlayerInventory(srv, adapter, in, inLen, out, outCap);
         }

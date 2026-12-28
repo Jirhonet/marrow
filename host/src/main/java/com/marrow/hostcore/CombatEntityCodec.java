@@ -76,6 +76,12 @@ public final class CombatEntityCodec {
     public static final int SYNC_OP_ENTITY_OWNER = 531;
     /** Both-side, side-local, read-only: read an {@code OwnableEntity}'s owner UUID (8 B -> 1 B absent or 17 B present + hi/lo u64 LE). */
     public static final int SYNC_OP_ENTITY_OWNER_UUID = 564;
+    /** Server-only, read-only: read one {@code Stat} of a present {@code ServerPlayer} (13 B -> 5 B: {@code present: u8, value: i32} LE). */
+    public static final int SYNC_OP_PLAYER_STAT_GET = 566;
+    /** Exact request byte length for {@link #SYNC_OP_PLAYER_STAT_GET} ({@code player_id: u32, stat_type: u8, target_hash: u64} LE). */
+    public static final int PLAYER_STAT_GET_REQ_BYTES = 13;
+    /** Exact response byte length for {@link #SYNC_OP_PLAYER_STAT_GET} ({@code present: u8, value: i32} LE). */
+    public static final int PLAYER_STAT_GET_RESP_BYTES = 5;
     /** Server-only, read-only: query {@code Entity.isAlliedTo(Entity)} (16 B -> 1 B bool). */
     public static final int SYNC_OP_ENTITY_ALLIED = 549;
     /** Server-only, mutating: replace the calling slot's watched vanilla projectile {@code EntityType} hashes (8 + 8*N B -> 1 B bool, N <= 64). */

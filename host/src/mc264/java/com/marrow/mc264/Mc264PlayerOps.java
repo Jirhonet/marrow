@@ -8,6 +8,7 @@ import com.google.gson.JsonPrimitive;
 import com.marrow.bridge.MarrowFoodDataAccess;
 import com.marrow.hostcore.CombatEntityCodec;
 import com.marrow.hostcore.HostAbi;
+import com.marrow.hostcore.HostCallCodec;
 import com.marrow.hostcore.HostCoreRuntime;
 import com.marrow.hostcore.HostDiagRing;
 import com.marrow.hostcore.HudBridgeCodec;
@@ -80,7 +81,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.server.permissions.Permissions;
 import net.minecraft.server.players.PlayerList;
+import net.minecraft.stats.Stat;
 import net.minecraft.stats.StatFormatter;
+import net.minecraft.stats.StatType;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
@@ -88,6 +91,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -2398,39 +2402,91 @@ public final class Mc264PlayerOps {
     }
 
     private void awardStat(ServerPlayer sp, Mc264Adapter adapter, int statType, long targetHash, int amount) {
+        Stat<?> stat = resolveStat(adapter, statType, targetHash);
+        if (stat != null) {
+            sp.awardStat(stat, amount);
+        }
+    }
+
+    /**
+     * Resolves {@code (statType, targetHash)} ({@code PlayerOpsCodec.STAT_*}) to a vanilla {@link Stat},
+     * or {@code null} for an unknown type, an unknown registry hash, or air.
+     */
+    Stat<?> resolveStat(Mc264Adapter adapter, int statType, long targetHash) {
+        if (targetHash == 0L) {
+            return null;
+        }
         switch (statType) {
             case PlayerOpsCodec.STAT_BLOCK_MINED -> {
                 Block b = resolveBlockByHash(targetHash);
-                if (b != null && b != Blocks.AIR) {
-                    sp.awardStat(Stats.BLOCK_MINED.get(b), amount);
-                }
-            }
-            case PlayerOpsCodec.STAT_ITEM_USED,
-                 PlayerOpsCodec.STAT_ITEM_CRAFTED,
-                 PlayerOpsCodec.STAT_ITEM_BROKEN,
-                 PlayerOpsCodec.STAT_ITEM_PICKED_UP,
-                 PlayerOpsCodec.STAT_ITEM_DROPPED -> {
-                Item item = adapter.resolveItemByHash(targetHash);
-                if (item == null || item == Items.AIR) {
-                    return;
-                }
-                switch (statType) {
-                    case PlayerOpsCodec.STAT_ITEM_USED -> sp.awardStat(Stats.ITEM_USED.get(item), amount);
-                    case PlayerOpsCodec.STAT_ITEM_CRAFTED -> sp.awardStat(Stats.ITEM_CRAFTED.get(item), amount);
-                    case PlayerOpsCodec.STAT_ITEM_BROKEN -> sp.awardStat(Stats.ITEM_BROKEN.get(item), amount);
-                    case PlayerOpsCodec.STAT_ITEM_PICKED_UP -> sp.awardStat(Stats.ITEM_PICKED_UP.get(item), amount);
-                    case PlayerOpsCodec.STAT_ITEM_DROPPED -> sp.awardStat(Stats.ITEM_DROPPED.get(item), amount);
-                    default -> {}
-                }
+                return b != null && b != Blocks.AIR ? Stats.BLOCK_MINED.get(b) : null;
             }
             case PlayerOpsCodec.STAT_CUSTOM -> {
                 Identifier id = resolveCustomStatByHash(targetHash);
-                if (id != null) {
-                    sp.awardStat(Stats.CUSTOM.get(id), amount);
-                }
+                return id != null ? Stats.CUSTOM.get(id) : null;
             }
-            default -> {}
+            case PlayerOpsCodec.STAT_ENTITY_KILLED, PlayerOpsCodec.STAT_ENTITY_KILLED_BY -> {
+                EntityType<?> type = Mc264SpawnHooks.resolveEntityTypeByHash(targetHash);
+                if (type == null) {
+                    return null;
+                }
+                return (statType == PlayerOpsCodec.STAT_ENTITY_KILLED ? Stats.ENTITY_KILLED : Stats.ENTITY_KILLED_BY).get(type);
+            }
+            default -> {
+                StatType<Item> itemStat = switch (statType) {
+                    case PlayerOpsCodec.STAT_ITEM_USED -> Stats.ITEM_USED;
+                    case PlayerOpsCodec.STAT_ITEM_CRAFTED -> Stats.ITEM_CRAFTED;
+                    case PlayerOpsCodec.STAT_ITEM_BROKEN -> Stats.ITEM_BROKEN;
+                    case PlayerOpsCodec.STAT_ITEM_PICKED_UP -> Stats.ITEM_PICKED_UP;
+                    case PlayerOpsCodec.STAT_ITEM_DROPPED -> Stats.ITEM_DROPPED;
+                    default -> null;
+                };
+                if (itemStat == null) {
+                    return null;
+                }
+                Item item = adapter.resolveItemByHash(targetHash);
+                return item != null && item != Items.AIR ? itemStat.get(item) : null;
+            }
         }
+    }
+
+    /**
+     * Synchronous server-thread handler for {@link CombatEntityCodec#SYNC_OP_PLAYER_STAT_GET}
+     * ({@code WorldRead.player_stat_get}). Reads {@link ServerPlayer#getStats()} without changing or
+     * sending any statistic. Writes {@code present = 0} for a missing, removed, disconnected, or
+     * synthetic player, an unknown stat type, or an unknown target.
+     */
+    static int syncPlayerStatGet(
+        MinecraftServer srv,
+        Mc264Adapter adapter,
+        byte[] in,
+        int inLen,
+        byte[] out,
+        int outCap
+    ) {
+        if (in == null || inLen != CombatEntityCodec.PLAYER_STAT_GET_REQ_BYTES || in.length < inLen) {
+            return HostCallCodec.HC_ERR_BAD_ARG;
+        }
+        if (out == null || outCap < CombatEntityCodec.PLAYER_STAT_GET_RESP_BYTES
+            || out.length < CombatEntityCodec.PLAYER_STAT_GET_RESP_BYTES) {
+            return HostCallCodec.HC_ERR_TOO_SMALL;
+        }
+        java.util.Arrays.fill(out, 0, CombatEntityCodec.PLAYER_STAT_GET_RESP_BYTES, (byte) 0);
+        int playerId = PlayerOpsCodec.le32(in, 0);
+        if (srv == null || !srv.isSameThread() || adapter == null || playerId == 0) {
+            return CombatEntityCodec.PLAYER_STAT_GET_RESP_BYTES;
+        }
+        ServerPlayer sp = adapter.findServerPlayerOnThread(playerId);
+        if (sp == null || sp.isRemoved() || sp.connection == null || sp.hasDisconnected()
+            || Mc264FakePlayer.isSyntheticPlayer(sp)) {
+            return CombatEntityCodec.PLAYER_STAT_GET_RESP_BYTES;
+        }
+        Stat<?> stat = adapter.playerOps().resolveStat(adapter, in[4] & 0xFF, PlayerOpsCodec.le64(in, 5));
+        if (stat != null) {
+            out[0] = 1;
+            PlayerOpsCodec.putLe32(out, 1, sp.getStats().getValue(stat));
+        }
+        return CombatEntityCodec.PLAYER_STAT_GET_RESP_BYTES;
     }
 
     private Block resolveBlockByHash(long hash) {

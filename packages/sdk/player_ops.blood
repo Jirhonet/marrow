@@ -51,22 +51,30 @@ pub const PLAYER_PLACE_HIT_MAX_OFFSET: f64 = 1.0000001f64
 /// Exact wire byte size of an `OP_WW_PLAYER_PLACE_FROM_SLOT` request (`48 B`).
 pub const PLAYER_PLACE_FROM_SLOT_REQ_WIRE_BYTES: u64 = 48u64
 
-/// `WorldWrite.player_award_stat` type: `Stats.BLOCK_MINED` (target is a block registry ID hash).
+/// `WorldWrite.player_award_stat` and `WorldRead.player_stat_get` type: `Stats.BLOCK_MINED` (target is a block registry ID hash).
 pub const STAT_BLOCK_MINED: u8 = 0u8
-/// `WorldWrite.player_award_stat` type: `Stats.ITEM_USED` (target is an item registry ID hash).
+/// `WorldWrite.player_award_stat` and `WorldRead.player_stat_get` type: `Stats.ITEM_USED` (target is an item registry ID hash).
 pub const STAT_ITEM_USED: u8 = 1u8
-/// `WorldWrite.player_award_stat` type: `Stats.ITEM_CRAFTED` (target is an item registry ID hash).
+/// `WorldWrite.player_award_stat` and `WorldRead.player_stat_get` type: `Stats.ITEM_CRAFTED` (target is an item registry ID hash).
 pub const STAT_ITEM_CRAFTED: u8 = 2u8
-/// `WorldWrite.player_award_stat` type: `Stats.ITEM_BROKEN` (target is an item registry ID hash).
+/// `WorldWrite.player_award_stat` and `WorldRead.player_stat_get` type: `Stats.ITEM_BROKEN` (target is an item registry ID hash).
 pub const STAT_ITEM_BROKEN: u8 = 3u8
-/// `WorldWrite.player_award_stat` type: `Stats.ITEM_PICKED_UP` (target is an item registry ID hash).
+/// `WorldWrite.player_award_stat` and `WorldRead.player_stat_get` type: `Stats.ITEM_PICKED_UP` (target is an item registry ID hash).
 pub const STAT_ITEM_PICKED_UP: u8 = 4u8
-/// `WorldWrite.player_award_stat` type: `Stats.ITEM_DROPPED` (target is an item registry ID hash).
+/// `WorldWrite.player_award_stat` and `WorldRead.player_stat_get` type: `Stats.ITEM_DROPPED` (target is an item registry ID hash).
 pub const STAT_ITEM_DROPPED: u8 = 5u8
-/// `WorldWrite.player_award_stat` type: `Stats.CUSTOM` (target is a `BuiltInRegistries.CUSTOM_STAT` ID hash).
+/// `WorldWrite.player_award_stat` and `WorldRead.player_stat_get` type: `Stats.CUSTOM` (target is a `BuiltInRegistries.CUSTOM_STAT` ID hash).
 pub const STAT_CUSTOM: u8 = 6u8
-/// Highest valid `STAT_*` discriminant accepted by `WorldWrite.player_award_stat`.
-pub const STAT_TYPE_MAX: u8 = 6u8
+/// `WorldWrite.player_award_stat` and `WorldRead.player_stat_get` type: `Stats.ENTITY_KILLED` (target is an entity type registry ID hash).
+pub const STAT_ENTITY_KILLED: u8 = 7u8
+/// `WorldWrite.player_award_stat` and `WorldRead.player_stat_get` type: `Stats.ENTITY_KILLED_BY` (target is an entity type registry ID hash).
+pub const STAT_ENTITY_KILLED_BY: u8 = 8u8
+/// Highest valid `STAT_*` discriminant accepted by `WorldWrite.player_award_stat` and `WorldRead.player_stat_get`.
+pub const STAT_TYPE_MAX: u8 = 8u8
+/// Exact wire byte size of an `OP_WR_PLAYER_STAT_GET` request (`player_id: u32, stat_type: u8, target_hash: u64`).
+pub const PLAYER_STAT_GET_REQ_WIRE_BYTES: u64 = 13u64
+/// Exact wire byte size of an `OP_WR_PLAYER_STAT_GET` response (`present: u8, value: i32`).
+pub const PLAYER_STAT_GET_RESP_WIRE_BYTES: u64 = 5u64
 
 /// Low-nibble mask extracting the base message kind from `send_player_message`, `send_system_message`, or `Ui.add_client_message`'s `kind`.
 pub const MSG_KIND_MASK: u8 = 0x0Fu8
@@ -1920,6 +1928,51 @@ pub fn sim_player_award_stat_locked(
     true
 }
 
+/// Encodes a `WorldRead.player_stat_get` request (`13` bytes). Returns `false` for `player_id == 0`,
+/// `stat_type > STAT_TYPE_MAX`, `target_hash == 0`, or a short `out`.
+@budget(max_heap_allocs: 0)
+pub fn encode_player_stat_get_req(mut out: [u8], player_id: u32, stat_type: u8, target_hash: u64) -> bool {
+    if out.len() < PLAYER_STAT_GET_REQ_WIRE_BYTES || player_id == 0u32 || stat_type > STAT_TYPE_MAX || target_hash == 0u64 {
+        return false
+    }
+    wire.put_u32_le(mut out, 0u64, player_id)
+    out[4u64] = stat_type
+    wire.put_u64_le(mut out, 5u64, target_hash)
+    true
+}
+
+/// Decodes a `WorldRead.player_stat_get` response (`present: u8, value: i32`), or `.None` when absent or malformed.
+@budget(max_heap_allocs: 0)
+pub fn decode_player_stat_get_resp(src: [u8]) -> Option<i32> {
+    if src.len() != PLAYER_STAT_GET_RESP_WIRE_BYTES || src[0u64] != 1u8 { return .None }
+    .Some(wire.get_i32_le(src, 1u64))
+}
+
+/// Evaluates `WorldRead.player_stat_get` on a locked `SimState`: the sum of everything awarded so far,
+/// clamped to `i32` like vanilla, or `.None` for an unknown player or invalid arguments.
+@budget(max_heap_allocs: 0)
+pub fn sim_player_stat_get_locked(st: SimState, player_id: u32, stat_type: u8, target_hash: u64) -> Option<i32> {
+    if player_id == 0u32 || stat_type > STAT_TYPE_MAX || target_hash == 0u64 || !spo_player_known(st, player_id) {
+        return .None
+    }
+    let total: i64 = spo_stat_total(st, player_id, stat_type, target_hash)
+    .Some(if total > std.i32.MAX.to_i64() { std.i32.MAX } else { total.to_i32() })
+}
+
+@budget(max_heap_allocs: 0)
+priv fn spo_stat_total(st: SimState, player_id: u32, stat_type: u8, target_hash: u64) -> i64 {
+    let sum: i64 = 0i64
+    let i: u64 = 0u64
+    while i < st.player_ops.stats.len() {
+        let a: SimStatAward = st.player_ops.stats[i]
+        if a.player_id == player_id && a.stat_type == stat_type && a.target_hash == target_hash {
+            sum += a.amount.to_i64()
+        }
+        i += 1u64
+    }
+    sum
+}
+
 /// Applies simulated `WorldWrite.send_player_message` on a locked `SimState`.
 pub fn sim_send_player_message_locked(mut st: SimState, player_id: u32, kind: u8, text: str) -> bool {
     if !player_msg_kind_valid(kind) || text.len() > CLIENT_MESSAGE_MAX_BYTES.to_u64() {
@@ -2430,16 +2483,7 @@ pub fn sim_player_stat_total(
     target_hash: u64,
 ) -> i64 {
     std.sync.Shared.with_mutex<SimState, i64>(s, |mut st: SimState| -> i64 {
-        let sum: i64 = 0i64
-        let i: u64 = 0u64
-        while i < st.player_ops.stats.len() {
-            let a: SimStatAward = st.player_ops.stats[i]
-            if a.player_id == player_id && a.stat_type == stat_type && a.target_hash == target_hash {
-                sum += a.amount.to_i64()
-            }
-            i += 1u64
-        }
-        sum
+        spo_stat_total(st, player_id, stat_type, target_hash)
     })
 }
 

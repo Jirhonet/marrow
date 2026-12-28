@@ -418,6 +418,7 @@ public final class SyncOpRegistryTest {
         check(CombatEntityCodec.isCombatEntitySyncOp(CombatEntityCodec.SYNC_OP_ENTITY_SET_MELEE), "entity_set_melee routed to combatEntity");
         check(CombatEntityCodec.isCombatEntitySyncOp(CombatEntityCodec.SYNC_OP_SET_MINECART_MAX_SPEED), "set_minecart_max_speed routed to combatEntity");
         check(CombatEntityCodec.isCombatEntitySyncOp(CombatEntityCodec.SYNC_OP_MOB_TARGET_RULE), "mob_target_rule routed to combatEntity");
+        check(CombatEntityCodec.isCombatEntitySyncOp(CombatEntityCodec.SYNC_OP_PLAYER_STAT_GET), "player_stat_get routed to combatEntity");
         check(CombatEntityCodec.isCombatEntitySyncOp(CombatEntityCodec.SYNC_OP_CRIT_SET), "crit_set routed to combatEntity");
         check(CombatEntityCodec.isCombatEntitySyncOp(CombatEntityCodec.SYNC_OP_CHAT_MESSAGE_TEXT), "chat_message_text routed to combatEntity");
         check(CombatEntityCodec.isCombatEntitySyncOp(CombatEntityCodec.SYNC_OP_CHAT_MESSAGE_SET), "chat_message_set routed to combatEntity");
@@ -786,6 +787,7 @@ public final class SyncOpRegistryTest {
         check(readOnlyOps.contains("SYNC_OP_ENTITY_EYE_HEIGHT"), "entity_eye_height must stay read-only");
         check(readOnlyOps.contains("SYNC_OP_ENTITY_OWNER"), "entity_owner must stay read-only");
         check(readOnlyOps.contains("SYNC_OP_ENTITY_OWNER_UUID"), "entity_owner_uuid must stay read-only");
+        check(readOnlyOps.contains("SYNC_OP_PLAYER_STAT_GET"), "player_stat_get must stay read-only");
         check(readOnlyOps.contains("SYNC_OP_ENTITY_ALLIED"), "entity_allied must stay read-only");
         check(readOnlyOps.contains("SYNC_OP_ENTITY_CAN_TAKE_EFFECT"), "entity_can_take_effect must stay read-only");
         check(readOnlyOps.contains("SYNC_OP_ENTITY_PLACEMENT"), "entity_placement must stay read-only");

@@ -314,6 +314,8 @@ pub const SYNC_OP_ENTITY_SET_MELEE: u32 = 540u32
 pub const SYNC_OP_SET_MINECART_MAX_SPEED: u32 = 557u32
 /// Host sync opcode: set or clear a per-slot mob target rule (mutating).
 pub const SYNC_OP_MOB_TARGET_RULE: u32 = 565u32
+/// Host sync opcode: read one statistic of a present `ServerPlayer` (`WorldRead.player_stat_get`, read-only, server-only).
+pub const SYNC_OP_PLAYER_STAT_GET: u32 = 566u32
 /// Synchronous host upcall opcode: read the active `.ChatMessage` signed UTF-8 text (read-only, server-only).
 pub const SYNC_OP_CHAT_MESSAGE_TEXT: u32 = 543u32
 /// Synchronous host upcall opcode: stage, commit, or roll back a `.ChatMessage` JSON component override (mutating, server-only).
@@ -522,7 +524,7 @@ pub fn rtw_chat_message_set(mut b: HostBridge, component: str) -> bool needs { s
     }
 }
 
-priv fn rt_player_score_denied(b: HostBridge) -> bool {
+priv fn rt_player_record_denied(b: HostBridge) -> bool {
     b.mod_cfg.remote_session
         || (b.sim.host_caps_mask & abi_vtable.SVC_BIT_WORLD_READ) == 0u64
         || ((rt_bridge_uses_live_world(b) || b.host_sync_call_fn != 0u64) && !b.is_server_hook)
@@ -530,7 +532,7 @@ priv fn rt_player_score_denied(b: HostBridge) -> bool {
 
 /// Runtime implementation of server-only, read-only `WorldRead.player_score` (`SYNC_OP_PLAYER_SCORE = 547`).
 pub fn rtw_player_score(b: HostBridge, player_id: u32) -> i32 needs { sys.SysC } {
-    if rt_player_score_denied(b) || player_id == 0u32 { return 0i32 }
+    if rt_player_record_denied(b) || player_id == 0u32 { return 0i32 }
     if b.host_sync_call_fn == 0u64 {
         if rt_bridge_uses_live_world(b) { return 0i32 }
         return marrow.sim_player_score_locked(b.sim, player_id)
@@ -541,6 +543,22 @@ pub fn rtw_player_score(b: HostBridge, player_id: u32) -> i32 needs { sys.SysC }
     let rc: i32 = rt_host_sync_call_read(b, SYNC_OP_PLAYER_SCORE, req, mut resp)
     if rc != 4i32 { return 0i32 }
     wire.get_i32_le(resp, 0u64)
+}
+
+/// Runtime implementation of server-only, read-only `WorldRead.player_stat_get` (`SYNC_OP_PLAYER_STAT_GET = 566`).
+pub fn rtw_player_stat_get(b: HostBridge, player_id: u32, stat_type: u8, target_hash: u64) -> Option<i32> needs { sys.SysC } {
+    let req: [u8; 13] = [0u8; 13]
+    if rt_player_record_denied(b) || !marrow.encode_player_stat_get_req(mut req, player_id, stat_type, target_hash) {
+        return .None
+    }
+    if b.host_sync_call_fn == 0u64 {
+        if rt_bridge_uses_live_world(b) { return .None }
+        return marrow.sim_player_stat_get_locked(b.sim, player_id, stat_type, target_hash)
+    }
+    let resp: [u8; 5] = [0u8; 5]
+    let rc: i32 = rt_host_sync_call_read(b, SYNC_OP_PLAYER_STAT_GET, req, mut resp)
+    if rc != 5i32 { return .None }
+    marrow.decode_player_stat_get_resp(resp)
 }
 
 priv fn rt_entity_nav_denied(b: HostBridge) -> bool {
@@ -1588,6 +1606,7 @@ priv fn rt_is_wr_entity_combat_op(op: u32) -> bool {
         || op == marrow.OP_WR_EXPLOSION_TARGET_REMOVED
         || op == marrow.OP_WR_TRADE_PRICE_OFFERS
         || op == marrow.OP_WR_PLAYER_SCORE
+        || op == marrow.OP_WR_PLAYER_STAT_GET
         || op == marrow.OP_WR_CHAT_MESSAGE_TEXT
 }
 
@@ -1836,7 +1855,7 @@ priv fn rt_dispatch_wr_entity_combat(
         let pid: u32 = wire.get_u32_le(in_bytes, 0u64)
         let b_bx: std.Box<HostBridge> = rt_box_take<HostBridge>(bh)
         let b_sl: [HostBridge] = std.Box.view_of_mut<HostBridge>(mut b_bx)
-        if rt_player_score_denied(b_sl[0u64]) {
+        if rt_player_record_denied(b_sl[0u64]) {
             rt_box_put<HostBridge>(bh, move b_bx)
             return abi_vtable.SVC_ERR_DENIED
         }
@@ -1844,6 +1863,27 @@ priv fn rt_dispatch_wr_entity_combat(
         rt_box_put<HostBridge>(bh, move b_bx)
         let resp: [u8; 4] = [0u8; 4]
         wire.put_i32_le(mut resp, 0u64, score)
+        return svc_reply_bytes(out_ptr, out_cap, resp)
+    }
+    if op == marrow.OP_WR_PLAYER_STAT_GET {
+        if in_bytes.len() != marrow.PLAYER_STAT_GET_REQ_WIRE_BYTES { return abi_vtable.SVC_ERR_BAD_ARG }
+        if out_cap < 5u32 { return abi_vtable.SVC_ERR_TOO_SMALL }
+        if out_ptr == 0u64 { return abi_vtable.SVC_ERR_BAD_ARG }
+        let b_bx: std.Box<HostBridge> = rt_box_take<HostBridge>(bh)
+        let b_sl: [HostBridge] = std.Box.view_of_mut<HostBridge>(mut b_bx)
+        if rt_player_record_denied(b_sl[0u64]) {
+            rt_box_put<HostBridge>(bh, move b_bx)
+            return abi_vtable.SVC_ERR_DENIED
+        }
+        let got: Option<i32> = rtw_player_stat_get(
+            b_sl[0u64], wire.get_u32_le(in_bytes, 0u64), in_bytes[4u64], wire.get_u64_le(in_bytes, 5u64),
+        )
+        rt_box_put<HostBridge>(bh, move b_bx)
+        let resp: [u8; 5] = [0u8; 5]
+        if got is .Some(v) {
+            resp[0u64] = 1u8
+            wire.put_i32_le(mut resp, 1u64, v)
+        }
         return svc_reply_bytes(out_ptr, out_cap, resp)
     }
     if op == marrow.OP_WR_TRADE_PRICE_OFFERS {
