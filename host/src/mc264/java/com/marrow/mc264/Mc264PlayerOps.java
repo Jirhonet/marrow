@@ -89,6 +89,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -2431,6 +2432,13 @@ public final class Mc264PlayerOps {
             case PlayerOpsCodec.STAT_CUSTOM -> {
                 Identifier id = resolveCustomStatByHash(targetHash);
                 yield id != null ? Stats.CUSTOM.get(id) : null;
+            }
+            case PlayerOpsCodec.STAT_ENTITY_KILLED, PlayerOpsCodec.STAT_ENTITY_KILLED_BY -> {
+                EntityType<?> type = Mc264SpawnHooks.resolveEntityTypeByHash(targetHash);
+                if (type == null) {
+                    yield null;
+                }
+                yield (statType == PlayerOpsCodec.STAT_ENTITY_KILLED ? Stats.ENTITY_KILLED : Stats.ENTITY_KILLED_BY).get(type);
             }
             default -> null;
         };

@@ -49,6 +49,7 @@ public final class Mc264PillarPPr4Test {
             AnimalBreedBootstrapChecks.run();
             VillagerReleasePoisBootstrapChecks.run();
             PlayerScoreBootstrapChecks.run();
+            ResolveStatBootstrapChecks.run();
         }
         testFireworkBurstGuardsAndBudgets();
         if (hasBootstrapRuntimeDeps()) {
@@ -1547,6 +1548,53 @@ public final class Mc264PillarPPr4Test {
             rf.setAccessible(true);
             rf.set(vill, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
             check(!Mc264VillagerPoi.applyVillagerReleasePois(vill), "i1598/bs: removed rejected");
+        }
+    }
+
+    /** Every stat type finds the statistic of vanilla for a target that exists, and nothing for one that does not. */
+    private static final class ResolveStatBootstrapChecks {
+        static void run() {
+            try { runChecked(); } catch (Exception ex) { throw new AssertionError("resolve_stat: bootstrap failed", ex); }
+        }
+
+        private static void runChecked() throws Exception {
+            net.minecraft.SharedConstants.tryDetectVersion();
+            net.minecraft.server.Bootstrap.bootStrap();
+            var tmp = java.nio.file.Files.createTempDirectory("marrow-resolve-stat-");
+            var rt = new com.marrow.hostcore.HostCoreRuntime(com.marrow.hostcore.NativeBackend.create(), tmp,
+                com.marrow.hostcore.HostAbi.MC_26_4_1, true, false, true);
+            try {
+                var ad = new Mc264Adapter(rt);
+                var ops = ad.playerOps();
+                var counter = new net.minecraft.stats.StatsCounter();
+                Object[][] cases = {
+                    {PlayerOpsCodec.STAT_BLOCK_MINED, "minecraft:stone", net.minecraft.stats.Stats.BLOCK_MINED.get(net.minecraft.world.level.block.Blocks.STONE)},
+                    {PlayerOpsCodec.STAT_ITEM_USED, "minecraft:apple", net.minecraft.stats.Stats.ITEM_USED.get(net.minecraft.world.item.Items.APPLE)},
+                    {PlayerOpsCodec.STAT_ITEM_CRAFTED, "minecraft:apple", net.minecraft.stats.Stats.ITEM_CRAFTED.get(net.minecraft.world.item.Items.APPLE)},
+                    {PlayerOpsCodec.STAT_ITEM_BROKEN, "minecraft:apple", net.minecraft.stats.Stats.ITEM_BROKEN.get(net.minecraft.world.item.Items.APPLE)},
+                    {PlayerOpsCodec.STAT_ITEM_PICKED_UP, "minecraft:apple", net.minecraft.stats.Stats.ITEM_PICKED_UP.get(net.minecraft.world.item.Items.APPLE)},
+                    {PlayerOpsCodec.STAT_ITEM_DROPPED, "minecraft:apple", net.minecraft.stats.Stats.ITEM_DROPPED.get(net.minecraft.world.item.Items.APPLE)},
+                    {PlayerOpsCodec.STAT_CUSTOM, "minecraft:jump", net.minecraft.stats.Stats.CUSTOM.get(net.minecraft.stats.Stats.JUMP)},
+                    {PlayerOpsCodec.STAT_ENTITY_KILLED, "minecraft:zombie", net.minecraft.stats.Stats.ENTITY_KILLED.get(net.minecraft.world.entity.EntityTypes.ZOMBIE)},
+                    {PlayerOpsCodec.STAT_ENTITY_KILLED_BY, "minecraft:zombie", net.minecraft.stats.Stats.ENTITY_KILLED_BY.get(net.minecraft.world.entity.EntityTypes.ZOMBIE)},
+                };
+                for (int i = 0; i < cases.length; i++) {
+                    counter.setValue(null, (net.minecraft.stats.Stat<?>) cases[i][2], i + 1);
+                }
+                for (int i = 0; i < cases.length; i++) {
+                    var stat = ops.resolveStat(ad, (Integer) cases[i][0], com.marrow.hostcore.Xxh64.hash((String) cases[i][1]));
+                    check(stat == cases[i][2], "resolve_stat: resolves type " + cases[i][0]);
+                    checkEq(i + 1, counter.getValue(stat), "resolve_stat: value of type " + cases[i][0]);
+                }
+                for (int type : new int[] {0, 1, 6, 7, 8}) {
+                    check(ops.resolveStat(ad, type, com.marrow.hostcore.Xxh64.hash("minecraft:not_there")) == null, "resolve_stat: unknown target " + type);
+                    check(ops.resolveStat(ad, type, 0L) == null, "resolve_stat: zero target " + type);
+                }
+                check(ops.resolveStat(ad, 1, com.marrow.hostcore.Xxh64.hash("minecraft:air")) == null, "resolve_stat: air");
+                check(ops.resolveStat(ad, 9, com.marrow.hostcore.Xxh64.hash("minecraft:jump")) == null, "resolve_stat: unknown type");
+            } finally {
+                rt.shutdown();
+            }
         }
     }
 
